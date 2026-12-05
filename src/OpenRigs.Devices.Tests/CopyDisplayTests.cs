@@ -52,6 +52,22 @@ namespace OpenRigs.Devices.Tests
             StringAssert.Contains(error.Message, key);
         }
 
+        // rig.yml's Rate and Width are mapped in after the workflow subscribes, so at subscription they are still the include's
+        // 0 (4 Dec 2026: every start stopped on Rate 0). Subscribing with them at 0 and setting them before any frame does not
+        // stop the workflow. No window opens, so no frame comes.
+        [TestMethod]
+        public void RateAndWidthAtZeroWhenSubscribed_AreNotReadUntilTheFirstFrame()
+        {
+            var copy = new CopyDisplay { ShaderName = "Gamma" };
+            Exception error = null;
+            using (copy.Process(Observable.Never<int>()).Subscribe(_ => { }, e => error = e))
+            {
+                copy.Rate = 10;
+                copy.Width = 480;
+                Assert.IsNull(error, "CopyDisplay read Rate and Width at subscription: " + error);
+            }
+        }
+
         // One copy is queued or in flight at a time, so a slow read never piles up copies.
         [TestMethod]
         public void OneCopyAtATime()

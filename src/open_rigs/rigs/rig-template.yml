@@ -137,8 +137,7 @@ projector:
   # A small copy of what the projector shows, after both corrections, for a controller's window; view only, never
   # recorded. Copies a second (at most 60) and width in pixels (shrunk to the display's if wider), the height keeping the
   # display's shape; enabled: false for none. Left out, it is on at 10 a second and 480 pixels wide.
-  # Uncomment only once every workflow runs an OpenRigs.Devices that knows liveView: older ones stop at Start on it.
-  # liveView: { rate: 10, width: 480 }
+  liveView: { rate: 10, width: 480 }
 
 speakerArray:
   device:                   # the mixer and the stimulus loader read these

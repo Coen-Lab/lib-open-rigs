@@ -435,10 +435,7 @@ def test_the_lab_rig_template_validates_and_fits_the_committed_schema():
     text = (package / "rigs" / "rig-template.yml").read_text(encoding="utf-8")
     rig = LabRig.model_validate(yaml.safe_load(text.replace("CHANGE-ME", "FILLED")))
     assert rig.behavior_board["main"].wiring.do3.device == "ZapitTrigger"
-    # projector.liveView stays commented out until every workflow's OpenRigs.Devices knows it; uncommented, it validates.
-    assert "\n  # liveView: { rate: 10, width: 480 }\n" in text.replace("\r\n", "\n")
-    uncommented = yaml.safe_load(text.replace("CHANGE-ME", "FILLED").replace("  # liveView:", "  liveView:"))
-    assert LabRig.model_validate(uncommented).projector.live_view.width == 480
+    assert rig.projector.live_view.rate == 10 and rig.projector.live_view.width == 480
     committed = json.loads((package / "schemas" / "lab_rig.json").read_text(encoding="utf-8"))
     assert committed == json.loads(json.dumps(build_schema()))
 

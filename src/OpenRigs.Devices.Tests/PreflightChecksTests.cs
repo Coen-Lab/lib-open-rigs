@@ -86,6 +86,21 @@ namespace OpenRigs.Devices.Tests
             StringAssert.Contains(report.Error, "nothing has come from it");
         }
 
+        // A tap whose data ends does not end: Bonsai 2.9 passes a multicast source's completion on to DeviceTicks, which
+        // every device shares (4 Dec 2026: ZapitCameraView, ending at once on a rig with no Zapit camera, closed them all).
+        [TestMethod]
+        public void ATapWhoseDataEndsStillTicksOncePerItemAndNeverCompletes()
+        {
+            var completed = false;
+            var ticks = new System.Collections.Generic.List<DeviceTick>();
+            using (new PreflightTap { Device = "Camera-Zapit" }.Process(Observable.Range(0, 3)).Subscribe(ticks.Add, () => completed = true))
+            {
+                Assert.AreEqual(3, ticks.Count, "one tick per item");
+                Assert.IsTrue(ticks.All(t => t.Device == "Camera-Zapit"));
+                Assert.IsFalse(completed, "the tap completed with its data, which would close DeviceTicks for every device");
+            }
+        }
+
         /// <summary>
         /// The check from Go to Finished, headless, through the controller as a rig's agent drives it: a board stand-in
         /// counted for countSeconds, its question answered with Confirm, then Finished with the raw file closed and whole.

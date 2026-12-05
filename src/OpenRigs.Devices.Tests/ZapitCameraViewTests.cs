@@ -83,6 +83,23 @@ namespace OpenRigs.Devices.Tests
             Assert.AreEqual(0, run.Kept.Count);
         }
 
+        // With no Zapit camera the view's tap ends at once; another device's ticks, starting after it, still reach DeviceTicks
+        // (4 Dec 2026: the tap's end closed DeviceTicks and every device in the preflight read as silent).
+        [TestMethod]
+        public void NoZapitCameraLeavesDeviceTicksOpenForTheOtherDevices()
+        {
+            var run = Run("", null, kept => kept.OfType<DeviceTick>().Any(), workflow =>
+            {
+                var timer = workflow.Add(new CombinatorBuilder { Combinator = new Bonsai.Reactive.Timer { DueTime = TimeSpan.FromSeconds(0.5), Period = TimeSpan.FromSeconds(0.1) } });
+                var tap = workflow.Add(new CombinatorBuilder { Combinator = new PreflightTap { Device = "BehaviorBoard-Main" } });
+                workflow.AddEdge(timer, tap, new ExpressionBuilderArgument(0));
+                workflow.AddEdge(tap, workflow.Add(new MulticastSubject { Name = "DeviceTicks" }), new ExpressionBuilderArgument(0));
+            });
+            Assert.IsNull(run.Error, run.Error?.ToString());
+            Assert.IsNull(run.Camera, "the camera was not asked to open");
+            Assert.IsTrue(run.Kept.OfType<DeviceTick>().Any(t => t.Device == "BehaviorBoard-Main"), "the board's ticks never reached DeviceTicks");
+        }
+
         // zapit.camera with no camera: zapit: entry is said and the workflow goes on.
         [TestMethod]
         public void AMissingEntryIsSaidAndTheWorkflowGoesOn()
@@ -166,11 +183,12 @@ namespace OpenRigs.Devices.Tests
             return builder;
         }
 
-        // Runs the piece on a rig.yml with this zapit block until done holds of what was kept (5 s at most), then 0.5 s more,
+        // Runs the piece, with extend's nodes added, on a rig.yml with this zapit block until done holds of what was kept (5 s at most), then 0.5 s more,
         // so an error after it is seen; the camera fails with cameraError, or sends a 2 x 2 Mono12 frame of 32 counts every 50 ms.
-        static Result Run(string zapit, string cameraError, Func<ConcurrentQueue<object>, bool> done)
+        static Result Run(string zapit, string cameraError, Func<ConcurrentQueue<object>, bool> done, Action<ExpressionBuilderGraph> extend = null)
         {
             var builder = Prepared(zapit, cameraError, out var root);
+            extend?.Invoke(builder.Workflow);
             var data = Path.Combine(root, "data");
             var result = new Result { Kept = KeptValues.Kept = new ConcurrentQueue<object>(), RigFolder = Path.Combine(root, Environment.MachineName) };
             ScriptedZapitCamera.Asked = null;
