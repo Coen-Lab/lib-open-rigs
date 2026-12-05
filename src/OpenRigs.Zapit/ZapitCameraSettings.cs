@@ -170,6 +170,10 @@ namespace OpenRigs.Zapit
         readonly Action<string?> setParameterFile;
         string? parameterFile;   // the .pfs this opening loads in Configure
         volatile bool opened;   // Configure reached: the camera was found and opened
+        volatile System.Threading.Thread? grabThread;   // the thread Configure ran on: PylonCapture's own, which closes the camera
+
+        /// <summary>The last thread started to keep the process until the camera has closed, for the tests.</summary>
+        public System.Threading.Thread? CloseWait { get; private set; }
 
         public ZapitCameraOpening(Func<string?> serialNumber, Func<string?> getParameterFile, Action<string?> setParameterFile)
         {
@@ -187,9 +191,28 @@ namespace OpenRigs.Zapit
             ZapitCameraRefusal.CheckFile(serialNumber(), file);
             parameterFile = file;
             opened = false;
+            grabThread = null;
             setParameterFile(null);
-            return ZapitCameraRefusal.NameOpenErrors(grab(), () => opened, serialNumber()).Finally(PutBack);
+            return Observable.Using(
+                () => Disposable.Create(KeepUntilClosed),
+                _ => ZapitCameraRefusal.NameOpenErrors(grab(), () => opened, serialNumber()).Finally(PutBack));
         });
+
+        /// <summary>
+        /// PylonCapture's Generate stops, closes and disposes the camera on its own background thread once the subscription
+        /// ends, and nothing waits for it: headless Bonsai exiting mid-close crashed in Basler.Pylon's ScopedObjectStateLock
+        /// finalizer (SynchronizationLockException). A foreground thread keeps the process until that thread ends, at most 5 s.
+        /// </summary>
+        void KeepUntilClosed()
+        {
+            var thread = grabThread;
+            if (thread == null) return;
+            var wait = new System.Threading.Thread(() => thread.Join(TimeSpan.FromSeconds(5)));
+            wait.IsBackground = false;
+            wait.Name = "Zapit camera close";
+            wait.Start();
+            CloseWait = wait;
+        }
 
         /// <summary><paramref name="frames"/> subscribed only once the first of <paramref name="camera"/> (rig.yml's serial, .pfs
         /// and recordingWhiteCounts) has come and been applied, so the camera never opens before its settings, however the
@@ -201,6 +224,7 @@ namespace OpenRigs.Zapit
         public void Configure(Action<string> load)
         {
             opened = true;
+            grabThread = System.Threading.Thread.CurrentThread;
             PutBack();
             var file = parameterFile;
             if (string.IsNullOrEmpty(file)) return;

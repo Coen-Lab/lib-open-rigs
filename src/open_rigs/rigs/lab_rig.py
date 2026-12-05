@@ -105,11 +105,19 @@ class LabRig(Rig):
     @field_validator("camera", mode="before")
     @classmethod
     def _cameras_state_their_kind(cls, value: Any) -> Any:
-        # Without it pydantic's tag error names no fix; the generated C# refuses the entry at Start.
+        # Without it pydantic's tag error names no fix; the generated C# refuses the entry at Start. M3 and M4 come here,
+        # before pydantic picks a kind: a zapit entry read as a SpinnakerCamera would be refused for its pfsPath instead.
         if isinstance(value, dict):
             for entry, camera in value.items():
-                if isinstance(camera, dict) and "discriminatorType" not in camera and "discriminator_type" not in camera:
+                if not isinstance(camera, dict):
+                    continue
+                kind = camera.get("discriminatorType", camera.get("discriminator_type"))
+                if kind is None:
                     raise ValueError(M7.format(entry))
+                if entry == ZAPIT_CAMERA_INSTANCE and kind != PYLON_CAMERA:
+                    raise ValueError(M3.format(kind))
+                if entry != ZAPIT_CAMERA_INSTANCE and kind == PYLON_CAMERA:
+                    raise ValueError(M4.format(entry))
         return value
 
     @field_validator("microphone", mode="before")

@@ -850,6 +850,33 @@ namespace OpenRigs.Zapit.Tests
             }
         }
 
+        // Bonsai.Pylon 0.4.0's Generate stops, closes and disposes the camera on its own background thread after the
+        // subscription ends, and nothing waits for it: headless Bonsai exiting mid-close crashed in Basler.Pylon's
+        // ScopedObjectStateLock finalizer. A foreground thread keeps the process until that thread is done.
+        [TestMethod]
+        public void TheProcessIsKeptUntilTheCameraHasClosed()
+        {
+            var opening = new ZapitCameraOpening(() => "24876055", () => null, _ => { });
+            var closed = new System.Threading.ManualResetEventSlim();
+            var configured = new System.Threading.ManualResetEventSlim();
+            var grab = System.Reactive.Linq.Observable.Create<int>((observer, cancellation) => System.Threading.Tasks.Task.Factory.StartNew(() =>
+            {
+                opening.Configure(_ => { });
+                configured.Set();
+                cancellation.WaitHandle.WaitOne();
+                System.Threading.Thread.Sleep(300);   // Stop, Close and Dispose
+                closed.Set();
+            }, cancellation, System.Threading.Tasks.TaskCreationOptions.LongRunning, System.Threading.Tasks.TaskScheduler.Default));
+            var subscription = opening.Open(() => grab).Subscribe(_ => { });
+            Assert.IsTrue(configured.Wait(TimeSpan.FromSeconds(10)), "the camera never opened");
+            subscription.Dispose();
+            var wait = opening.CloseWait;
+            Assert.IsNotNull(wait, "nothing keeps the process while the camera closes");
+            Assert.IsFalse(wait!.IsBackground, "a background thread does not keep the process");
+            Assert.IsTrue(wait.Join(TimeSpan.FromSeconds(10)), "the wait outlived the camera's close");
+            Assert.IsTrue(closed.IsSet, "the wait ended before the camera had closed");
+        }
+
         // #31: the camera is opened only once its settings (rig.yml's serial, .pfs, recording white) have come and been
         // applied, however late they come after the camera is subscribed; only the first is used.
         [TestMethod]

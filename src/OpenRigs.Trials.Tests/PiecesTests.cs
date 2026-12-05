@@ -282,9 +282,13 @@ namespace OpenRigs.Trials.Tests
             return rig;
         }
 
-        static List<string> Run(string file, double seconds, Func<string, string> edit)
+        // A test that asserts what arrives waits for its count, up to this ceiling, so a slow runner waits and a fast one
+        // returns at once; one that asserts something never comes reads at a fixed time.
+        const double CeilingSeconds = 10;
+
+        static List<string> Run(string file, double seconds, Func<string, string> edit, int count = int.MaxValue)
         {
-            var result = InProcessWorkflow.Run(edit(File.ReadAllText(Path.Combine(Folder, file))), seconds);
+            var result = InProcessWorkflow.Run(edit(File.ReadAllText(Path.Combine(Folder, file))), seconds, count);
             Assert.IsNull(result.Item2, InProcessWorkflow.Innermost(result.Item2));
             return result.Item1;
         }
@@ -292,8 +296,8 @@ namespace OpenRigs.Trials.Tests
         static List<string> RunEffects(bool valve, int answerAfterMs = 10)
         {
             var rig = Rig();
-            var outputs = Run("TrialOutcomeEffects.bonsai", 2.5, xml => xml.Replace("RIG_FILE", SecurityElement.Escape(rig)).Replace("VALVE_PRESENT", valve ? "true" : "false")
-                .Replace("ANSWER_MS", answerAfterMs.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+            var outputs = Run("TrialOutcomeEffects.bonsai", CeilingSeconds, xml => xml.Replace("RIG_FILE", SecurityElement.Escape(rig)).Replace("VALVE_PRESENT", valve ? "true" : "false")
+                .Replace("ANSWER_MS", answerAfterMs.ToString(System.Globalization.CultureInfo.InvariantCulture)), 8);
             Directory.Delete(Path.GetDirectoryName(rig), true);
             return outputs;
         }
@@ -359,15 +363,17 @@ namespace OpenRigs.Trials.Tests
             StringAssert.Contains(InProcessWorkflow.Innermost(result.Item2), "the penalty sound lasts 0.1 s, longer than penalty.incorrect.timeoutSeconds in the test (0.05 s) with a flash");
         }
 
-        // Every laser trial has its own duration (TIMED), so an Arm's duration 0 proves UntilStopped sent none.
-        static List<string> RunZapitDaq(string stop, double laserCapSeconds, double outcomeAt, double laserOffAt = 0, double laserCapAt = 0, double stoppingAt = 0)
+        // Every laser trial has its own duration (TIMED), so an Arm's duration 0 proves UntilStopped sent none. With a count,
+        // the run ends at that many outputs; the fixture's last, TriggerOff's line clear at 0.9 s, comes after every stop a
+        // test refuses, so a stop that should not come takes a place in the count. Without one it is read at 1.6 s.
+        static List<string> RunZapitDaq(string stop, double laserCapSeconds, double outcomeAt, double laserOffAt = 0, double laserCapAt = 0, double stoppingAt = 0, int count = 0)
         {
-            return Run("ZapitDaqTrials.bonsai", 1.6, xml => xml.Replace("TIMED", stop != "None" ? "true" : "false").Replace("STOP", stop)
+            return Run("ZapitDaqTrials.bonsai", count > 0 ? CeilingSeconds : 1.6, xml => xml.Replace("TIMED", stop != "None" ? "true" : "false").Replace("STOP", stop)
                 .Replace("HALT_AT", stoppingAt.ToString(System.Globalization.CultureInfo.InvariantCulture))
                 .Replace("LASER_CAP_AT", laserCapAt.ToString(System.Globalization.CultureInfo.InvariantCulture))
                 .Replace("LASER_CAP", laserCapSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture))
                 .Replace("OUTCOME_AT", outcomeAt.ToString(System.Globalization.CultureInfo.InvariantCulture))
-                .Replace("LASER_OFF_AT", laserOffAt.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+                .Replace("LASER_OFF_AT", laserOffAt.ToString(System.Globalization.CultureInfo.InvariantCulture)), count > 0 ? count : int.MaxValue);
         }
 
         // ZapitDaqTrials, ForDuration: the Arm carries the duration, at the Arm event; nothing stops it at the outcome. Every
@@ -375,30 +381,30 @@ namespace OpenRigs.Trials.Tests
         [TestMethod]
         public void ZapitDaqTrialsForDurationArmsWithTheDurationAndNoStop()
         {
-            CollectionAssert.AreEquivalent(new[] { "zapit Arm trial 1 condition 3 duration 0.5", "line set", "zapit Trigger trial 0", "line clear" }, RunZapitDaq("Duration", 0, 0.6));
+            CollectionAssert.AreEquivalent(new[] { "zapit Arm trial 1 condition 3 duration 0.5", "line set", "zapit Trigger trial 0", "line clear" }, RunZapitDaq("Duration", 0, 0.6, count: 4));
         }
 
         // UntilStimulusOff: the Arm with no duration, though the trial has its own; the outcome does not stop it, its LaserOff does.
         [TestMethod]
         public void ZapitDaqTrialsUntilStimulusOffStopsAtLaserOffNotTheOutcome()
         {
-            var outputs = RunZapitDaq("UntilStimulusOff", 10, 0.6);
+            var outputs = RunZapitDaq("UntilStimulusOff", 10, 0.6, count: 4);
             CollectionAssert.AreEquivalent(new[] { "zapit Arm trial 1 condition 3 duration 0", "line set", "zapit Trigger trial 0", "line clear" }, outputs, string.Join(", ", outputs));
-            CollectionAssert.AreEquivalent(new[] { "zapit Arm trial 1 condition 3 duration 0", "line set", "zapit Trigger trial 0", "zapit EarlyStop trial 1", "line clear" }, RunZapitDaq("UntilStimulusOff", 10, 0.6, 0.7));
+            CollectionAssert.AreEquivalent(new[] { "zapit Arm trial 1 condition 3 duration 0", "line set", "zapit Trigger trial 0", "zapit EarlyStop trial 1", "line clear" }, RunZapitDaq("UntilStimulusOff", 10, 0.6, 0.7, count: 5));
         }
 
         // UntilStimulusOff with the stimulus still on at the LaserCap: the cap stops it, and the LaserOff after it sends nothing more.
         [TestMethod]
         public void ZapitDaqTrialsUntilStimulusOffStopsOnceAtTheLaserCap()
         {
-            CollectionAssert.AreEquivalent(new[] { "zapit Arm trial 1 condition 3 duration 0", "line set", "zapit Trigger trial 0", "zapit EarlyStop trial 1", "line clear" }, RunZapitDaq("UntilStimulusOff", 10, 0.5, 0.7, 0.6));
+            CollectionAssert.AreEquivalent(new[] { "zapit Arm trial 1 condition 3 duration 0", "line set", "zapit Trigger trial 0", "zapit EarlyStop trial 1", "line clear" }, RunZapitDaq("UntilStimulusOff", 10, 0.5, 0.7, 0.6, count: 5));
         }
 
         // A stimulus already off at the trigger: the loop's Trigger and LaserOff in one tick; the early stop still comes.
         [TestMethod]
         public void ZapitDaqTrialsUntilStimulusOffStopsALaserOffInTheTriggersTick()
         {
-            var outputs = RunZapitDaq("UntilStimulusOff", 10, 0.6, 0.4);
+            var outputs = RunZapitDaq("UntilStimulusOff", 10, 0.6, 0.4, count: 5);
             CollectionAssert.AreEquivalent(new[] { "zapit Arm trial 1 condition 3 duration 0", "line set", "zapit Trigger trial 0", "zapit EarlyStop trial 1", "line clear" }, outputs, string.Join(", ", outputs));
         }
 
@@ -406,14 +412,14 @@ namespace OpenRigs.Trials.Tests
         [TestMethod]
         public void ZapitDaqTrialsUntilOutcomeStopsEarlyAtTheOutcome()
         {
-            CollectionAssert.AreEquivalent(new[] { "zapit Arm trial 1 condition 3 duration 0", "line set", "zapit Trigger trial 0", "zapit EarlyStop trial 1", "line clear" }, RunZapitDaq("UntilOutcome", 10, 0.6));
+            CollectionAssert.AreEquivalent(new[] { "zapit Arm trial 1 condition 3 duration 0", "line set", "zapit Trigger trial 0", "zapit EarlyStop trial 1", "line clear" }, RunZapitDaq("UntilOutcome", 10, 0.6, count: 5));
         }
 
         // No outcome and no LaserCap: LaserBackstop stops it LaserCapSeconds after the trigger on the computer's clock.
         [TestMethod]
         public void ZapitDaqTrialsUntilOutcomeWithNoOutcomeStopsAtTheBackstop()
         {
-            CollectionAssert.AreEquivalent(new[] { "zapit Arm trial 1 condition 3 duration 0", "line set", "zapit Trigger trial 0", "zapit EarlyStop trial 1", "line clear" }, RunZapitDaq("UntilOutcome", 0.2, 0));
+            CollectionAssert.AreEquivalent(new[] { "zapit Arm trial 1 condition 3 duration 0", "line set", "zapit Trigger trial 0", "zapit EarlyStop trial 1", "line clear" }, RunZapitDaq("UntilOutcome", 0.2, 0, count: 5));
         }
 
         // No outcome, a 10 s cap: nothing stops it within the run. LaserBackstop was a Timer whose mapped DueTime never took,
@@ -421,7 +427,7 @@ namespace OpenRigs.Trials.Tests
         [TestMethod]
         public void ZapitDaqTrialsBackstopWaitsForTheLaserCap()
         {
-            CollectionAssert.AreEquivalent(new[] { "zapit Arm trial 1 condition 3 duration 0", "line set", "zapit Trigger trial 0", "line clear" }, RunZapitDaq("UntilOutcome", 10, 0));
+            CollectionAssert.AreEquivalent(new[] { "zapit Arm trial 1 condition 3 duration 0", "line set", "zapit Trigger trial 0", "line clear" }, RunZapitDaq("UntilOutcome", 10, 0, count: 4));
         }
 
         // The controller's stop mid-laser: at the loop's Stopping, ZapitDaq's Zero and the line cleared, whatever the laser's
@@ -431,7 +437,7 @@ namespace OpenRigs.Trials.Tests
         {
             foreach (var stop in new[] { "Duration", "UntilOutcome", "UntilStimulusOff" })
             {
-                var outputs = RunZapitDaq(stop, 10, 0, stoppingAt: 0.6);
+                var outputs = RunZapitDaq(stop, 10, 0, stoppingAt: 0.6, count: 6);
                 var arm = "zapit Arm trial 1 condition 3 duration " + (stop == "Duration" ? "0.5" : "0");
                 var said = stop + ": " + string.Join(", ", outputs);
                 CollectionAssert.AreEquivalent(new[] { arm, "line set", "zapit Trigger trial 0", "zapit Zero trial 0", "line clear", "line clear" }, outputs, said);

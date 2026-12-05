@@ -55,16 +55,22 @@ namespace OpenRigs.Core
                 var message = string.IsNullOrWhiteSpace(Name) ? Message : Name.Trim() + ": " + Message;
                 if (!(gapSeconds > 0)) throw new InvalidOperationException("GapWatchdog has a GapSeconds of " + gapSeconds + "; it must be more than 0.");
                 if (string.IsNullOrWhiteSpace(Message)) throw new InvalidOperationException("GapWatchdog has no Message: say what stopped arriving and what to check.");
-                // The deadline runs on a thread of its own, not the thread pool's, which a busy rig can hold
-                // past it. TimeoutException, as Timeout throws: its message reaches the operator without a
+                // TimeoutException, as Timeout throws: its message reaches the operator without a
                 // "Parameter name" line.
-                return Observable.Using(
-                    () => new EventLoopScheduler(),
-                    scheduler => source.Timeout(
-                        firstTimeout(scheduler),
-                        _ => Observable.Timer(TimeSpan.FromSeconds(gapSeconds), scheduler),
-                        Observable.Defer(() => Observable.Throw<TSource>(new TimeoutException(message)))));
+                return source.Timeout(
+                    firstTimeout(Deadlines),
+                    _ => Observable.Timer(TimeSpan.FromSeconds(gapSeconds), Deadlines),
+                    Observable.Defer(() => Observable.Throw<TSource>(new TimeoutException(message))));
             });
         }
+
+        // The deadlines run on a thread of their own, not the thread pool's, which a busy rig can hold past
+        // them. One thread for every watchdog, never disposed: a camera can deliver a frame after the workflow
+        // is disposed, and arming its deadline on a disposed scheduler throws on the camera's own thread.
+        static readonly EventLoopScheduler Deadlines = new EventLoopScheduler(start => new System.Threading.Thread(start)
+        {
+            IsBackground = true,
+            Name = "GapWatchdog"
+        });
     }
 }

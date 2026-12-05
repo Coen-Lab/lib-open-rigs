@@ -82,7 +82,8 @@ ZAPIT_DAQ_REQUIRED = ("device", "galvo_x_channel", "galvo_y_channel", "laser_cha
                       "microns_per_pixel", "volts_per_pixel")
 
 # The rule messages zapit's camera keys are refused with, the same in open_rigs.zapit.rig_config.
-M1 = f"zapit.camera names {ZAPIT_CAMERA}, but rig.yml has no camera: {ZAPIT_CAMERA_INSTANCE}: entry"
+M1 = (f"zapit.camera names {ZAPIT_CAMERA}, but rig.yml has no camera: {ZAPIT_CAMERA_INSTANCE}: entry: add camera: "
+      f"{ZAPIT_CAMERA_INSTANCE}: {{ discriminatorType: PylonCamera, serialNumber, pfsPath }}, or take zapit.camera out")
 M2 = "zapit.camera is {}: the Zapit camera is camera: zapit:, so zapit.camera is Camera-Zapit"
 M3 = "camera: zapit: is a {}: the Zapit camera is a Basler opened through Pylon (discriminatorType: PylonCamera)"
 M4 = ("camera: {}: is a PylonCamera that zapit.camera does not name: only the Zapit camera, camera: zapit: named by "

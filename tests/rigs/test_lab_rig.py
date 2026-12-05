@@ -443,6 +443,24 @@ def test_the_lab_rig_template_validates_and_fits_the_committed_schema():
     assert committed == json.loads(json.dumps(build_schema()))
 
 
+def test_the_committed_schema_refuses_a_camera_entry_that_does_not_state_its_kind():
+    # An editor or a jsonschema reader holds rig.yml to schemas/lab_rig.json: a camera entry with no discriminatorType
+    # is refused there too, as every workflow refuses it at Start (M7).
+    import json
+    from importlib import resources
+
+    import jsonschema
+
+    schema = json.loads((resources.files("open_rigs") / "schemas" / "lab_rig.json").read_text(encoding="utf-8"))
+    validator = jsonschema.Draft202012Validator(schema)
+    b2 = yaml.safe_load((Path(__file__).parents[2] / "fixtures" / "rig-yml" / "B2-both.yml").read_text(encoding="utf-8"))
+    assert not list(validator.iter_errors(b2))
+    for name in ("face", "zapit"):
+        kindless = copy.deepcopy(b2)
+        del kindless["camera"][name]["discriminatorType"]
+        assert list(validator.iter_errors(kindless)), name
+
+
 def test_the_template_s_zapit_camera_lines_parse_uncommented():
     # A Zapit rig uncomments the camera: zapit: entry and the zapit lines; the camera before the NI card is a valid rig.
     from importlib import resources

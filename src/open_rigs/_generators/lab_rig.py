@@ -20,13 +20,20 @@ OUTPUT_DIR = Path("src/OpenRigs.Devices/Rigs")
 OUTPUT_NAME = "LabRig.Generated.cs"
 CSHARP_NAMESPACE = "OpenRigs.Devices.Rigs"
 HOLDER = "SgenRigCameraHolder"
+CAMERA_KINDS = ("SpinnakerCamera", "PylonCamera")
 
 
 def build_schema() -> dict:
     """The lab rig model's schema, as the generated C# reads rig.yml."""
-    return pydantic.RootModel[LabRig].model_json_schema(
+    schema = pydantic.RootModel[LabRig].model_json_schema(
         by_alias=True, mode="serialization", union_format="primitive_type_array"
     )
+    # Every camera entry states its kind (M7): the default the serialization schema shows is not one a rig.yml may lean on.
+    for kind in CAMERA_KINDS:
+        required = schema["$defs"][kind].setdefault("required", [])
+        if "discriminatorType" not in required:
+            required.append("discriminatorType")
+    return schema
 
 
 def without_class(code: str, name: str) -> str:

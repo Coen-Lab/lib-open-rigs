@@ -117,6 +117,25 @@ namespace OpenRigs.Core.Tests
             Assert.AreEqual(3, seen, "the values before the gap pass through");
         }
 
+        // Spinnaker stops acquiring on its own thread after the workflow is disposed, so a frame can still
+        // arrive after the watchdog's subscription is gone; it must not arm the deadline on a disposed thread.
+        [TestMethod]
+        public void AFrameAfterDisposeDoesNotThrow()
+        {
+            for (var attempt = 0; attempt < 1000; attempt++)
+            {
+                var dog = new GapWatchdog { GapSeconds = 5, Message = Message };
+                IObserver<int> camera = null;
+                var source = Observable.Create<int>(o => { camera = o; return System.Reactive.Disposables.Disposable.Empty; });
+                var subscription = dog.Process(source).Subscribe(_ => { });
+                camera.OnNext(0);
+                var late = System.Threading.Tasks.Task.Run(() => camera.OnNext(1));
+                subscription.Dispose();
+                late.Wait();
+                camera.OnNext(2);
+            }
+        }
+
         [TestMethod]
         public void StopsWhenNothingComesFromTheStart()
         {

@@ -6,6 +6,7 @@ import pytest
 import yaml
 from pydantic import ValidationError
 
+from open_rigs.components.video import SERIAL_IS_A_NUMBER
 from open_rigs.components.zapit import M1, M2, M3, M4, M5, M6, M7, Zapit
 from open_rigs.rigs.lab_rig import LabRig
 from open_rigs.zapit.rig_config import ZapitConfigError, ZapitRig, read_rig_zapit
@@ -48,9 +49,11 @@ RULES = [
     ("1 no camera entry", [("camera.zapit", None)], M1),
     ("2 another name", [("zapit.camera", "Camera-Face")], M2.format("Camera-Face")),
     ("3 entry not a PylonCamera", [("camera.zapit", {**SPINNAKER, "exposureUs": 1})], M3.format("SpinnakerCamera")),
+    ("3 only the entry's word", [("camera.zapit.discriminatorType", "SpinnakerCamera")], M3.format("SpinnakerCamera")),
     ("4 a second PylonCamera", [("camera.side", dict(B2_BOTH["camera"]["zapit"]))], M4.format("side")),
     ("4 entry with no zapit block", [("zapit", None)], M4.format("zapit")),
     ("4 entry with no zapit.camera", [("zapit", {})], M4.format("zapit")),
+    ("4 only the entry's word", [("camera.face.discriminatorType", "PylonCamera")], M4.format("face")),
     ("5 the old mapping", [("zapit.camera", {"serialNumber": "1"})], M5),
     ("6 device without camera", [("zapit.camera", None)], M6),
     ("7 no kind", [("camera.face.discriminatorType", None)], M7.format("face")),
@@ -136,7 +139,7 @@ def test_bad_values_are_refused(change):
         ZapitRig.from_rig(rig(change))
 
 
-@pytest.mark.parametrize("entry", [{**CAMERA, "serialNumber": ""}, {k: v for k, v in CAMERA.items() if k != "pfsPath"},
+@pytest.mark.parametrize("entry", [{**CAMERA, "serialNumber": ""}, {**CAMERA, "serialNumber": "  "}, {k: v for k, v in CAMERA.items() if k != "pfsPath"},
                                    {k: v for k, v in CAMERA.items() if k != "serialNumber"},
                                    {**CAMERA, "pfsPath": "C:/calibration/x.pfs"}, {**CAMERA, "recordingWhiteCounts": 0},
                                    {**CAMERA, "recordingWhiteCounts": 70000}])
@@ -147,6 +150,16 @@ def test_a_bad_camera_entry_is_refused_by_both_validators(entry):
         ZapitRig.from_rig(doc)
     with pytest.raises(ValidationError):
         LabRig.model_validate(doc)
+
+
+def test_a_serial_number_written_as_a_number_is_told_to_be_quoted():
+    doc = copy.deepcopy(B2_BOTH)
+    doc["camera"]["zapit"]["serialNumber"] = 24876055
+    message = SERIAL_IS_A_NUMBER.format(24876055)
+    with pytest.raises(ValidationError, match=re.escape(message)):
+        LabRig.model_validate(doc)
+    with pytest.raises(ZapitConfigError, match=re.escape("camera.zapit." + message)):
+        ZapitRig.from_rig(doc)
 
 
 def test_the_zapit_keys_and_the_camera_white_read():

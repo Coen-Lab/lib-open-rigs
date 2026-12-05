@@ -1,5 +1,5 @@
 """The lab's cameras and the machine's video encoder."""
-from typing import Annotated, Literal, Optional, Union
+from typing import Annotated, Any, Literal, Optional, Union
 
 from pydantic import Field, RootModel, field_validator
 from swc.aeon.schema import BaseSchema
@@ -14,6 +14,8 @@ SPINNAKER_CAMERA = "SpinnakerCamera"
 PYLON_CAMERA = "PylonCamera"
 ZAPIT_CAMERA_INSTANCE = "zapit"
 ZAPIT_CAMERA = "Camera-Zapit"
+# An unquoted serial is a YAML number, which the C# reader takes as text and this model and ZapitRig refuse.
+SERIAL_IS_A_NUMBER = 'serialNumber {0} is a number: quote it, as serialNumber: "{0}"'
 
 
 class SpinnakerCamera(_SpinnakerCamera):
@@ -41,6 +43,16 @@ class PylonCamera(DiscriminatorTypeMixin, BaseSchema):
         default=4095, allow_inf_nan=False, gt=0, le=65535,
         description="The Mono12 count the recorded video shows as 255, the same for every frame: 4095, the default, is the camera's whole range (counts x 255 / 4095).",
     )
+
+    @field_validator("serial_number", mode="before")
+    @classmethod
+    def _serial_number_is_text(cls, value: Any) -> Any:
+        # As ZapitRig and the C# PylonCameraEntry: a blank serial is refused, and a number is told to be quoted.
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            raise ValueError(SERIAL_IS_A_NUMBER.format(value))
+        if isinstance(value, str) and not value.strip():
+            raise ValueError("serialNumber is blank: write the Basler camera's serial number")
+        return value
 
 
 class RigCamera(

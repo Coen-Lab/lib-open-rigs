@@ -11,13 +11,16 @@ namespace OpenRigs.Core.Tests
     [TestClass]
     public class ReadyStagesHeadlessTests
     {
-        // A at once, B after 0.5 s, C after 1.5 s, each through AnnounceStage: Ready comes (the test
-        // workflow stops itself with READY, as announcers never complete).
+        // A, B and C from three Timers, each through AnnounceStage: Ready comes (the test workflow stops
+        // itself with READY, as announcers never complete). READY names the stage that completed the set;
+        // headless Bonsai subscribes the Timers' branches one at a time, so which one is last is not asserted.
         [TestMethod]
         public void AnnouncedStages_AllReachTheWatchdog()
         {
             var result = BonsaiWorkflowRunner.Run("ReadyStagesAnnounced.bonsai", timeout: System.TimeSpan.FromSeconds(60));
-            StringAssert.Contains(result.StandardError + result.StandardOutput, "READY after C", result.Describe());
+            var said = result.StandardError + result.StandardOutput;
+            StringAssert.Matches(said, new System.Text.RegularExpressions.Regex("READY after [ABC]"), result.Describe());
+            Assert.IsFalse(said.Contains("Never arrived"), result.Describe());
         }
 
         // The same stages announced by a source that completes after its one value: A's completion

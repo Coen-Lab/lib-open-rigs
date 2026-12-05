@@ -389,7 +389,8 @@ namespace OpenRigs.Video.Tests
 
         // Real ffmpeg with an encoder it does not have (as h264_qsv on a machine without Quick
         // Sync): it exits on the first frame, and the error carries ffmpeg's own stderr, which is
-        // read to its end before the error is made. Three times, as that read raced the error.
+        // read to its end before the error is made. Three times, as that read raced the error. The
+        // product's deadline, as a 5 s one ran out on a loaded runner before ffmpeg had started.
         [TestMethod]
         public void AnEncoderFfmpegLacks_TheErrorQuotesFfmpeg()
         {
@@ -400,7 +401,7 @@ namespace OpenRigs.Video.Tests
                 var encoder = new VideoEncoder(VideoEncoder.DefaultCodec, ffmpeg,
                     "-hide_banner -loglevel error -nostats -n -f rawvideo -pix_fmt gray -video_size " + Width + "x" + Height +
                     " -framerate 50 -i pipe:0 -an -c:v no_such_encoder -f matroska \"" + video + "\"");
-                var recording = new FfmpegRecording(video, FrameRate, encoder, 50, TimeSpan.FromSeconds(5), TextWriter.Null);
+                var recording = new FfmpegRecording(video, FrameRate, encoder, 50, FfmpegVideoWriter.DefaultStopTimeout, TextWriter.Null);
                 foreach (var frame in Frames(30))
                 {
                     try { recording.Add(frame); }

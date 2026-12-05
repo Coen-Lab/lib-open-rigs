@@ -1399,7 +1399,8 @@
       },
       "required": [
         "serialNumber",
-        "pfsPath"
+        "pfsPath",
+        "discriminatorType"
       ],
       "title": "PylonCamera",
       "type": "object"
@@ -1592,7 +1593,10 @@
         }
       },
       "title": "SpinnakerCamera",
-      "type": "object"
+      "type": "object",
+      "required": [
+        "discriminatorType"
+      ]
     },
     "SpoutPositions": {
       "description": "The lick spout stage's five axes, in motor steps from each axis's home switch. Each axis's motor is\nthe stepperDriver motor whose wiring names it.",
