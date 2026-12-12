@@ -17,7 +17,9 @@ namespace CoenRigs.Zapit.Tests
             public readonly Subject<string> Grids = new Subject<string>(), Stills = new Subject<string>(), Banks = new Subject<string>(), Aims = new Subject<string>();
             public readonly Subject<ZapitDaqEvent> Events = new Subject<ZapitDaqEvent>();
             public readonly Subject<IplImage> Frames = new Subject<IplImage>();
-            public readonly List<ZapitSetupStep> Steps = new List<ZapitSetupStep>();
+            // The watchdogs emit on a timer thread while a test reads: every read is a snapshot taken under the lock.
+            readonly List<ZapitSetupStep> steps = new List<ZapitSetupStep>();
+            public IReadOnlyList<ZapitSetupStep> Steps { get { lock (steps) return steps.ToArray(); } }
             public Exception Error;
             readonly IDisposable subscription;
             byte shade;
@@ -32,7 +34,7 @@ namespace CoenRigs.Zapit.Tests
                     .Process(Grids, Stills, Banks, Events, Frames, Aims, LaserOffs)
                     .Subscribe(step =>
                     {
-                        lock (Steps) Steps.Add(step);
+                        lock (steps) steps.Add(step);
                         if (step.Command?.Kind == ZapitDaqCommandKind.Point)
                             Events.OnNext(new ZapitDaqEvent { Kind = pointed ? ZapitDaqEventKind.Pointed : ZapitDaqEventKind.Refused, Detail = "ZapitDaq cannot Point while Play Condition is armed" });
                     }, e => Error = e);
